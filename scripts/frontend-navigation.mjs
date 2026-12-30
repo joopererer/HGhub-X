@@ -11,9 +11,33 @@ export const importTab = page => page.getByRole("navigation", { name: "插件中
 
 export async function playerPanel(page, panel) {
   const heading = page.locator('.legacy-panel-heading');
-  if (await heading.count()) await heading.getByRole('button', {name: panel, exact: true}).click();
-  else if (panel === '详情') await page.getByRole('button', {name: /查看详情/}).click();
-  else await page.getByRole('button', {name: panel, exact: true}).click();
+  const titleMap = { 详情: '作品详情', 选集: '选集', 评论: '评论', 播放设置: '画质与线路', '画质与线路': '画质与线路' };
+  const targetTitle = titleMap[panel] || panel;
+  if (await heading.count()) {
+    const currentTitle = await heading.locator('h2').textContent().catch(() => '');
+    if (currentTitle?.trim() === targetTitle) return;
+    const directTab = heading.getByRole('button', { name: panel, exact: true });
+    if (await directTab.count()) { await directTab.click(); return; }
+  }
+  if (panel === '选集') {
+    await page.getByRole('button', { name: '选集', exact: true }).click();
+    return;
+  }
+  if (panel === '播放设置' || panel === '画质与线路') {
+    if (!await page.locator('.hg-more-shortcuts').isVisible().catch(() => false)) {
+      await page.getByRole('button', { name: '更多', exact: true }).click();
+    }
+    await page.locator('.hg-more-shortcuts').getByRole('button', { name: '画质与线路', exact: true }).click();
+    return;
+  }
+  if (panel === '详情') {
+    if (!await page.locator('.hg-more-shortcuts').isVisible().catch(() => false)) {
+      await page.getByRole('button', { name: '更多', exact: true }).click();
+    }
+    await page.locator('.hg-more-shortcuts').getByRole('button', { name: '作品详情', exact: true }).click();
+    return;
+  }
+  await page.getByRole('button', { name: panel, exact: true }).click();
 }
 export async function chooseEpisode(page, name) {
   await playerPanel(page, '选集');
