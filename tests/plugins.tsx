@@ -28,6 +28,9 @@ Object.assign(window, { __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener()
   if (cmd === "plugin:app|registerListener" || cmd === "plugin:app|remove_listener") return;
   if (cmd === "plugin:event|listen") return 1;
   if (cmd === "plugin:event|unlisten") return;
+  if (cmd === "download_list") return { tasks: [], settings: { download_dir: "", ffmpeg_path: "", concurrency: 3, hls_concurrency: 6 }, ffmpeg: { found: false, path: "" } };
+  if (cmd === "download_disk_info") return { path: "", downloaded_bytes: 0, free_bytes: 0, total_bytes: 0 };
+  if (cmd === "download_detect_ffmpeg") return { found: false, path: "" };
   if (cmd !== "hpp_manage") throw new Error(`Unexpected command ${cmd}`);
   const response = await fetch("/__hpp_test_ipc", { method: "POST", body: JSON.stringify(args) });
   const result = await response.json(); if (!result.ok) throw result.error; return result.value;
