@@ -1839,3 +1839,78 @@ pub async fn download_open_external(app: AppHandle, path: String) -> Result<(), 
         .open_path(p.to_string_lossy().to_string(), None::<&str>)
         .map_err(|e| format!("无法用系统播放器打开：{e}"))
 }
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DiskInfo {
+    pub path: String,
+    pub downloaded_bytes: u64,
+    pub free_bytes: u64,
+    pub total_bytes: u64,
+}
+
+#[cfg(target_os = "windows")]
+fn query_fs_space(dir: &Path) -> (u64, u64) {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(
+            lp_directory_name: *const u16,
+            lp_free_bytes_available: *mut u64,
+            lp_total_number_of_bytes: *mut u64,
+            lp_total_number_of_free_bytes: *mut u64,
+        ) -> i32;
+    }
+    let probe = if dir.exists() {
+        dir
+    } else {
+        dir.ancestors().find(|p| p.exists()).unwrap_or(dir)
+    };
+    let wide: Vec<u16> = probe
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut avail = 0u64;
+    let mut total = 0u64;
+    let mut free = 0u64;
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) };
+    if ok != 0 {
+        (avail, total)
+    } else {
+        (0, 0)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn query_fs_space(_dir: &Path) -> (u64, u64) {
+    (0, 0)
+}
+
+#[tauri::command]
+pub async fn download_disk_info() -> Result<DiskInfo, String> {
+    let dir = effective_download_dir();
+    let downloaded_bytes: u64 = {
+        let q = lock_queue();
+        q.tasks
+            .iter()
+            .flat_map(|t| t.episodes.iter())
+            .filter(|e| e.status == "done")
+            .map(|e| {
+                if !e.file_path.is_empty() {
+                    std::fs::metadata(&e.file_path)
+                        .map(|m| m.len())
+                        .unwrap_or(e.bytes)
+                } else {
+                    e.bytes
+                }
+            })
+            .sum()
+    };
+    let (free_bytes, total_bytes) = query_fs_space(&dir);
+    Ok(DiskInfo {
+        path: dir.to_string_lossy().to_string(),
+        downloaded_bytes,
+        free_bytes,
+        total_bytes,
+    })
+}

@@ -118,7 +118,8 @@ pub fn run() {
             download::download_pick_ffmpeg,
             download::download_detect_ffmpeg,
             download::download_open_dir,
-            download::download_open_external
+            download::download_open_external,
+            download::download_disk_info
         ])
         .build(tauri::generate_context!())
         .expect("error while building HGhub")

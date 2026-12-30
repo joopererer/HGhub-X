@@ -219,6 +219,17 @@ export async function openLocalExternal(path: string): Promise<void> {
   await invoke("download_open_external", { path });
 }
 
+export interface DiskInfo {
+  path: string;
+  downloaded_bytes: number;
+  free_bytes: number;
+  total_bytes: number;
+}
+
+export async function getDownloadDiskInfo(): Promise<DiskInfo> {
+  return invoke<DiskInfo>("download_disk_info");
+}
+
 /* ── 格式化与进度计算 ── */
 
 export function formatBytes(bytes: number | undefined): string {

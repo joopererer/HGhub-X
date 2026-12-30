@@ -7,6 +7,7 @@ import Plugins from "./pages/Plugins";
 import Downloads from "./pages/Downloads";
 import LocalPlayerPage from "./plugins/LocalPlayerPage";
 import { initDownloadStore } from "./downloadStore";
+import MiniResumeBar from "./components/MiniResumeBar";
 import { HostProvider, useHost } from "./plugins/HostContext";
 import { BrowseFrame, PluginRecommendations, PluginCategory, PluginSearch } from "./plugins/BrowsePages";
 import PluginMediaDetail from "./plugins/PluginMediaDetail";
@@ -58,6 +59,7 @@ function Application() {
       </div>)}
       {host.authPrompt&&<div className="hpp-global-auth" role="status"><span>{host.authPrompt.message}</span><button onClick={()=>manage(host.authPrompt?.id)}>前往插件登录</button><button onClick={host.clearAuth}>关闭</button></div>}
       {pendingUpdates(host.updates).length>0&&!top&&<div className="hpp-global-updates" role="status"><span>{pendingUpdates(host.updates).length} 个插件有更新{host.updates.policy.autoInstall?"，将在播放结束后安装":""}</span><button onClick={()=>manage()}>查看插件更新</button></div>}
+      <MiniResumeBar/>
     </main></div>
     {isMobile&&!top&&!app.fs&&!app.clean&&!app.watching&&<TabBar/>}
     {app.platform==="windows"&&<ResizeHandles/>}

@@ -4,6 +4,7 @@ import {
   cancelDownload,
   formatBytes,
   formatSpeed,
+  getDownloadDiskInfo,
   openDownloadDir,
   pauseAllDownloads,
   pauseDownload,
@@ -14,12 +15,14 @@ import {
   taskBytes,
   taskProgress,
   useDownloadTasks,
+  type DiskInfo,
   type DownloadStatus,
   type DownloadTask,
 } from "../downloadStore";
 import { IBack, IClose, IDownload, IFileText, IPauseF, IPlayF, ITrash } from "../icons";
 
-type DlTab = "active" | "done";
+type DlTab = "all" | "active" | "done";
+type SortKey = "recent" | "name" | "size";
 
 const STATUS_LABEL: Record<DownloadStatus, string> = {
   queued: "排队中",
@@ -51,30 +54,54 @@ export default function Downloads({ onBack, onPlayLocal }: {
   onPlayLocal: (title: string, episodeLabel: string, filePath: string) => void;
 }) {
   const tasks = useDownloadTasks();
-  const [tab, setTab] = useState<DlTab>("active");
+  const [tab, setTab] = useState<DlTab>("all");
+  const [sortKey, setSortKey] = useState<SortKey>("recent");
+  const [sortAsc, setSortAsc] = useState(false);
+  const [diskInfo, setDiskInfo] = useState<DiskInfo | null>(null);
   const [error, setError] = useState("");
   const [removeTarget, setRemoveTarget] = useState<DownloadTask | null>(null);
   const [deleteFiles, setDeleteFiles] = useState(false);
 
-  useEffect(() => { void refreshDownloads(); }, []);
+  const loadDisk = () => {
+    void getDownloadDiskInfo().then(setDiskInfo).catch(() => {});
+  };
 
-  const activeTasks = useMemo(
-    () => tasks.filter((t) => t.status !== "done"),
-    [tasks],
-  );
-  const doneTasks = useMemo(
-    () => tasks.filter((t) => t.status === "done"),
-    [tasks],
-  );
+  useEffect(() => {
+    void refreshDownloads();
+    loadDisk();
+  }, []);
 
-  const visible = tab === "active" ? activeTasks : doneTasks;
+  const activeTasks = useMemo(() => tasks.filter((t) => t.status !== "done"), [tasks]);
+  const doneTasks = useMemo(() => tasks.filter((t) => t.status === "done"), [tasks]);
+
+  useEffect(() => {
+    loadDisk();
+  }, [doneTasks.length]);
+
+  const visible = useMemo(() => {
+    const base = tab === "all" ? tasks : tab === "active" ? activeTasks : doneTasks;
+    const list = [...base];
+    list.sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === "recent") cmp = (a.updated_at || a.created_at) - (b.updated_at || b.created_at);
+      else if (sortKey === "name") cmp = a.title.localeCompare(b.title, "zh-Hans-CN");
+      else cmp = taskBytes(a) - taskBytes(b);
+      return sortAsc ? cmp : -cmp;
+    });
+    return list;
+  }, [tab, tasks, activeTasks, doneTasks, sortKey, sortAsc]);
+
   const hasRunning = activeTasks.some((t) => t.status === "queued" || t.status === "downloading" || t.status === "merging");
   const hasPausedOrError = activeTasks.some((t) => t.status === "paused" || t.status === "error");
 
   const run = async (fn: () => Promise<unknown>) => {
     setError("");
-    try { await fn(); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    try {
+      await fn();
+      loadDisk();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const confirmRemove = async () => {
@@ -86,6 +113,10 @@ export default function Downloads({ onBack, onPlayLocal }: {
     await run(() => removeDownload(id, del));
   };
 
+  const usedPct = diskInfo && diskInfo.total_bytes > 0
+    ? Math.min(100, Math.round(((diskInfo.total_bytes - diskInfo.free_bytes) / diskInfo.total_bytes) * 100))
+    : 0;
+
   return (
     <div className={`hpp-page refined-page downloads-page${isMobile ? " refined-mobile" : ""}`}>
       <header className="dl-page-header">
@@ -94,12 +125,12 @@ export default function Downloads({ onBack, onPlayLocal }: {
           <h1>下载中心</h1>
         </div>
         <div className="dl-header-tools">
-          {tab === "active" && hasRunning && (
+          {hasRunning && (
             <button type="button" onClick={() => void run(pauseAllDownloads)}>
               <IPauseF size={13} />全部暂停
             </button>
           )}
-          {tab === "active" && hasPausedOrError && (
+          {hasPausedOrError && (
             <button type="button" onClick={() => void run(resumeAllDownloads)}>
               <IPlayF size={13} />全部继续
             </button>
@@ -110,13 +141,60 @@ export default function Downloads({ onBack, onPlayLocal }: {
         </div>
       </header>
 
-      <div className="dl-tabs-bar" role="tablist" aria-label="下载列表筛选">
-        <button type="button" role="tab" aria-selected={tab === "active"} aria-pressed={tab === "active"} onClick={() => setTab("active")}>
-          正在下载 <span className="dl-tab-count">{activeTasks.length}</span>
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "done"} aria-pressed={tab === "done"} onClick={() => setTab("done")}>
-          已完成 <span className="dl-tab-count">{doneTasks.length}</span>
-        </button>
+      {diskInfo && (
+        <div className="dl-disk-bar" aria-label="磁盘空间统计">
+          <div className="dl-disk-stats">
+            <span>已下载 <strong>{formatBytes(diskInfo.downloaded_bytes)}</strong></span>
+            {diskInfo.free_bytes > 0 && (
+              <span>可用空间 <strong>{formatBytes(diskInfo.free_bytes)}</strong></span>
+            )}
+            {diskInfo.total_bytes > 0 && (
+              <span className="dl-disk-total">共 {formatBytes(diskInfo.total_bytes)}（已用 {usedPct}%）</span>
+            )}
+          </div>
+          {diskInfo.total_bytes > 0 && (
+            <div className="dl-disk-meter" aria-hidden="true">
+              <div style={{ width: `${usedPct}%` }} />
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="dl-tabs-bar">
+        <div className="dl-tabs-group" role="tablist" aria-label="下载列表筛选">
+          <button type="button" role="tab" aria-selected={tab === "all"} aria-pressed={tab === "all"} onClick={() => setTab("all")}>
+            全部 <span className="dl-tab-count">{tasks.length}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "active"} aria-pressed={tab === "active"} onClick={() => setTab("active")}>
+            正在下载 <span className="dl-tab-count">{activeTasks.length}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "done"} aria-pressed={tab === "done"} onClick={() => setTab("done")}>
+            已完成 <span className="dl-tab-count">{doneTasks.length}</span>
+          </button>
+        </div>
+        <div className="dl-sort-bar" aria-label="列表排序">
+          <select
+            aria-label="排序字段"
+            value={sortKey}
+            onChange={(e) => {
+              const next = e.target.value as SortKey;
+              setSortKey(next);
+              setSortAsc(next === "name");
+            }}
+          >
+            <option value="recent">按最近</option>
+            <option value="name">按名称</option>
+            <option value="size">按大小</option>
+          </select>
+          <button
+            type="button"
+            aria-label={sortAsc ? "切换为降序" : "切换为升序"}
+            title={sortAsc ? "当前升序，点击切换降序" : "当前降序，点击切换升序"}
+            onClick={() => setSortAsc((v) => !v)}
+          >
+            {sortAsc ? "↑" : "↓"}
+          </button>
+        </div>
       </div>
 
       <div className="hpp-scroll">
@@ -125,12 +203,13 @@ export default function Downloads({ onBack, onPlayLocal }: {
           {!visible.length ? (
             <div className="hpp-empty">
               <IDownload size={34} />
-              <h2>{tab === "active" ? "暂无进行中的下载任务" : "暂无已完成的下载"}</h2>
-              <p>{tab === "active" ? "在视频详情页或卡片悬停菜单点击下载即可加入队列。" : "下载完成后的视频将显示在这里。"}</p>
+              <h2>{tab === "active" ? "暂无进行中的下载任务" : tab === "done" ? "暂无已完成的下载" : "暂无下载任务"}</h2>
+              <p>在视频详情页、播放页或卡片悬停菜单点击下载即可加入队列。</p>
             </div>
           ) : (
             <div className="dl-task-list">
               {visible.map((task) => {
+                const isDone = task.status === "done";
                 const pct = taskProgress(task);
                 const bytes = taskBytes(task);
                 const doneEpCount = task.episodes.filter((e) => e.status === "done").length;
@@ -163,7 +242,7 @@ export default function Downloads({ onBack, onPlayLocal }: {
                         )}
                       </div>
 
-                      {tab === "active" && (
+                      {!isDone && (
                         <div className="dl-progress-wrap">
                           <div className="dl-progress-track">
                             <div className={`dl-progress-fill is-${task.status}`} style={{ width: `${pct}%` }} />
@@ -175,7 +254,7 @@ export default function Downloads({ onBack, onPlayLocal }: {
                       {task.error && <p className="dl-task-error">{task.error}</p>}
 
                       <div className="dl-task-actions">
-                        {tab === "active" ? (
+                        {!isDone ? (
                           <>
                             {(task.status === "downloading" || task.status === "queued" || task.status === "merging") && (
                               <button type="button" onClick={() => void run(() => pauseDownload(task.id))}>
@@ -218,7 +297,7 @@ export default function Downloads({ onBack, onPlayLocal }: {
                         )}
                       </div>
 
-                      {tab === "done" && task.episodes.length > 1 && (
+                      {isDone && task.episodes.length > 1 && (
                         <div className="dl-done-episodes">
                           {task.episodes.filter((e) => e.status === "done" && e.file_path).map((ep) => (
                             <button

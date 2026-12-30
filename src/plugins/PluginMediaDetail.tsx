@@ -25,6 +25,7 @@ import { setMobileOrientation } from "../orientation";
 import { isMobile } from "../environment";
 import MediaDetailSheet from "./MediaDetailSheet";
 import DownloadPickerDialog from "./DownloadPickerDialog";
+import { setResumeSnapshot } from "../resumePlayback";
 import { peekMetadata, storeMetadata } from './metadataCache';
 
 /** Only explicit season/episode identities can suggest alignment. Never infer from index. */
@@ -59,7 +60,24 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const [needsDetail, setNeedsDetail] = useState(!entryEpisodeId || !homePreview);
   const [episodePage, setEpisodePage] = useState(0);
   const playbackRequested = homePreview || fullPlayback;
+  const recordResume = () => {
+    const c = current.current, d = detailRef.current;
+    if (!c || !d || !fullPlayback) return;
+    setResumeSnapshot({
+      pluginId: plugin.meta.id,
+      mediaId,
+      title: d.title,
+      cover: undefined,
+      playlistId: c.playlistId || "",
+      episodeId: c.ep.id,
+      episodeLabel: c.ep.label || c.ep.title || `第 ${c.ep.index} 集`,
+      positionSec: Math.max(0, position.current),
+      durationSec: Math.max(0, durationRef.current),
+      updatedAt: Date.now(),
+    });
+  };
   const leavePlayback = () => {
+    recordResume();
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     if (isMobile) void setMobileOrientation(false).catch(() => {});
     setDetailOpen(false); setFullPlayback(false); app.setFs(false); app.setClean(false); app.setTheater(false);
@@ -142,6 +160,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     const c = current.current, d = detailRef.current, seconds = position.current;
     const status = viewing.current.status;
     if (!c || !d || !status) return;
+    recordResume();
     const duration = durationRef.current;
     const write = saveQueue.current.then(async () => {
       await pluginCommand("library.put", { pluginId: plugin.meta.id, item: d });
