@@ -1896,15 +1896,23 @@ pub async fn download_settings_set(
 
 #[tauri::command]
 pub async fn download_pick_dir(app: AppHandle) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-    tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
-            .file()
-            .blocking_pick_folder()
-            .map(|p| p.to_string())
-    })
-    .await
-    .map_err(|e| format!("打开目录选择器失败：{e}"))
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        tauri::async_runtime::spawn_blocking(move || {
+            app.dialog()
+                .file()
+                .blocking_pick_folder()
+                .map(|p| p.to_string())
+        })
+        .await
+        .map_err(|e| format!("打开目录选择器失败：{e}"))
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Err("移动端暂不支持选择自定义下载目录".to_string())
+    }
 }
 
 #[tauri::command]

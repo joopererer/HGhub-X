@@ -29,16 +29,13 @@ time = { version = "0.3", features = ["formatting"] }
 hghub-hpp = { path = "crates/hpp" }
 
 tokio = { version = "1", features = ["sync", "rt", "macros", "time", "fs", "io-util", "process"] }
+tokio-util = "0.7"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli", "stream"] }
 futures-util = "0.3"
 once_cell = "1"
 url = "2"
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
-
-[target.'cfg(any(target_os = "windows", target_os = "android"))'.dependencies]
-futures-util = "0.3"
-tokio-util = "0.7"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 wry = "0.57"
