@@ -1,4 +1,5 @@
 mod commands;
+mod download;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_titlebar;
@@ -76,6 +77,7 @@ pub fn run() {
             network_policy::bind_security(&dir);
             hghub_hpp::proxy::bind(&dir);
             app.manage(plugins::PluginHost::new(dir.join("hpp")));
+            download::bind(app.handle());
             // The WebView registers its playback capabilities before the first
             // plugin command; eager initialization would expose an incorrect env.
             #[cfg(target_os = "macos")]
@@ -101,7 +103,22 @@ pub fn run() {
             commands::set_system_bar_color,
             commands::debug_log,
             commands::open_url,
-            commands::open_external_media
+            commands::open_external_media,
+            download::download_list,
+            download::download_enqueue,
+            download::download_pause,
+            download::download_resume,
+            download::download_cancel,
+            download::download_remove,
+            download::download_pause_all,
+            download::download_resume_all,
+            download::download_settings_get,
+            download::download_settings_set,
+            download::download_pick_dir,
+            download::download_pick_ffmpeg,
+            download::download_detect_ffmpeg,
+            download::download_open_dir,
+            download::download_open_external
         ])
         .build(tauri::generate_context!())
         .expect("error while building HGhub")

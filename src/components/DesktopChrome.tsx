@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore, type Tab } from "../store";
 import { APP_VERSION } from "../environment";
+import { useActiveDownloadCount } from "../downloadStore";
 import {
-  IPin, IClose, IGrid, IGridF, IHome, IHomeF, IMinus, IMoon, IRestore, ISearch, ISettings, ISidebar, ICpu,
+  IPin, IClose, IDownload, IGrid, IGridF, IHome, IHomeF, IMinus, IMoon, IRestore, ISearch, ISettings, ISidebar, ICpu,
   ISquare, ISun, IUser, IUserF, Logo,
 } from "../icons";
 
@@ -76,9 +77,10 @@ export function DesktopTitleBar({ collapsed, onToggle }: { collapsed: boolean; o
 
 export function DesktopRail({ collapsed }: { collapsed: boolean }) {
   const { tab, setTab, push, platform, stack } = useStore();
-  /* 从侧栏进入的栈页（排行榜 / 设置）接管高亮，否则「我的」会一直亮着，看起来不像独立页面 */
+  const activeDownloads = useActiveDownloadCount();
+  /* 从侧栏进入的栈页（下载中心 / 插件 / 设置）接管高亮，否则「我的」会一直亮着，看起来不像独立页面 */
   const top = stack[stack.length - 1];
-  const railPage = top?.kind === "settings" ? "settings" : top?.kind === "plugins" ? "plugins" : null;
+  const railPage = top?.kind === "settings" ? "settings" : top?.kind === "plugins" ? "plugins" : top?.kind === "downloads" ? "downloads" : null;
   const onTab = (key: Tab | "search") => !railPage && tab === key;
   const items: { key: Tab; label: string; Icon: typeof IHome; Filled: typeof IHomeF }[] = [
     { key: "home", label: "首页", Icon: IHome, Filled: IHomeF },
@@ -102,6 +104,14 @@ export function DesktopRail({ collapsed }: { collapsed: boolean }) {
               <span className="win-nav-copy">{label}</span>
             </button>
           ))}
+          <button className={`win-nav-item ${railPage === "downloads" ? "is-selected" : ""}`}
+            aria-label="下载中心" title={collapsed ? "下载中心" : undefined}
+            aria-current={railPage === "downloads" ? "page" : undefined}
+            onClick={() => { if (railPage !== "downloads") push({ kind: "downloads" }); }}>
+            <span className="win-nav-symbol"><IDownload size={21} strokeWidth={1.7} /></span>
+            <span className="win-nav-copy">下载中心</span>
+            {activeDownloads > 0 && <span className="win-nav-badge" aria-label={`${activeDownloads} 个进行中任务`}>{activeDownloads}</span>}
+          </button>
           <button className={`win-nav-item ${railPage === "plugins" ? "is-selected" : ""}`}
             aria-label="插件中心" title={collapsed ? "插件中心" : undefined}
             aria-current={railPage === "plugins" ? "page" : undefined}

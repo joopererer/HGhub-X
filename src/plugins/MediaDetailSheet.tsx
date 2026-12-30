@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { IClose, IPlayF, IStar, IStarF, Logo } from "../icons";
+import { IClose, IDownload, IPlayF, IStar, IStarF, Logo } from "../icons";
 import { registerBackHandler } from "../back";
 import type { MediaDetail, MediaItem } from "./protocol";
 
 /** The same decision surface is used by discovery, search and the library. */
-export default function MediaDetailSheet({ item, poster, source, favorite, onFavorite, onClose, onPlay, playLabel, busy, error, onRetry, children }: {
+export default function MediaDetailSheet({ item, poster, source, favorite, onFavorite, onDownload, onClose, onPlay, playLabel, busy, error, onRetry, children }: {
   item: MediaDetail | MediaItem | null; poster?: string; source: string; favorite: boolean;
-  onFavorite: () => void; onClose: () => void; onPlay: () => void; playLabel: string;
+  onFavorite: () => void; onDownload?: () => void; onClose: () => void; onPlay: () => void; playLabel: string;
   busy: boolean; error: string; onRetry: () => void; children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null), close = useRef(onClose);
@@ -23,6 +23,7 @@ export default function MediaDetailSheet({ item, poster, source, favorite, onFav
     <div className="hg-detail-frame">
       <div className="hg-sheet-handle"/>
       <header className="hg-detail-heading"><h2 id="hg-detail-title">作品详情</h2><div>
+        {onDownload && <button aria-label="下载选集" title="下载选集" onClick={onDownload} disabled={!item}><IDownload size={21}/></button>}
         <button aria-label={favorite ? "取消本地收藏" : "本地收藏"} aria-pressed={favorite} onClick={onFavorite} disabled={!item}>{favorite ? <IStarF size={23}/> : <IStar size={23}/>}</button>
         <button aria-label="关闭详情" onClick={onClose} autoFocus><IClose size={22}/></button>
       </div></header>

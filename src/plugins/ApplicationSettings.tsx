@@ -1,6 +1,16 @@
 import ProxySettings from "./ProxySettings";
 import { playbackSources, SourcePicker } from "./ImmersiveHome";
-import { IBack, IChevR, IGrid, ISettings, IMoon, ISun, IVolMute, IPlayF, IRefresh, ILockF, IHeart, IInfo, IPhone } from "../icons";
+import { IBack, IChevR, IDownload, IGrid, ISettings, IMoon, ISun, IVolMute, IPlayF, IRefresh, ILockF, IHeart, IInfo, IPhone } from "../icons";
+import {
+  detectFfmpeg,
+  openDownloadDir,
+  pickDownloadDir,
+  pickFfmpegBinary,
+  refreshDownloads,
+  saveDownloadSettings,
+  useDownloadSettings,
+  useFfmpegStatus,
+} from "../downloadStore";
 import type { ReactNode } from "react";
 import { Toggle } from "../components/ui";
 import { useEffect, useRef, useState } from "react";
@@ -63,6 +73,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
         </div></details>
       </Section>
       <Section title="网络"><ProxySettings/><Setting icon={<ILockF size={16}/>} title="严格安全模式" description="用于插件与媒体请求。自建服务需要访问局域网时可关闭。"><Toggle label="严格安全模式" on={app.strictSecurity} disabled={!app.strictSecurityReady||app.securityPending} onChange={on=>void app.setStrictSecurity(on).catch(e=>setError(pluginError(e)))}/></Setting></Section>
+      <DownloadSettingsSection/>
       <Section title="关于"><Setting icon={<IInfo size={16}/>} title={`HGhub ${APP_VERSION}`} description="由用户自行导入内容源与解析器的插件视频播放器"/><AppUpdateSetting/></Section>
     </div></div></div>
     {picker&&<SourcePicker plugins={available} close={()=>setPicker(false)} manage={()=>app.push({kind:"plugins"})}/>}
@@ -116,3 +127,76 @@ function AppUpdateSetting() {
 // Reused Settings row/section structure from 5f88442.
 function Section({title,children}:{title:string;children:ReactNode}) {return <div className="refined-settings-group"><h2 className="text-[10.5px] font-semibold text-dim tracking-wide px-1 mt-4 mb-1.5">{title}</h2><section className="rounded-(--r-md) bg-s2 divide-y divide-s3">{children}</section></div>;}
 function Setting({icon,title,description,children}:{icon:ReactNode;title:string;description?:ReactNode;children?:ReactNode}) {return <div className="flex items-center gap-3 px-3.5 py-3"><span className="shrink-0 w-8 h-8 rounded-full bg-s3 flex items-center justify-center text-primary">{icon}</span><div className="flex-1 min-w-0"><div className="text-[12.5px] text-on">{title}</div>{description&&<div className="text-[10.5px] text-mut">{description}</div>}</div><div className="shrink-0 flex">{children}</div></div>;}
+
+function DownloadSettingsSection() {
+  const settings = useDownloadSettings();
+  const ffmpeg = useFfmpegStatus();
+  const [ffmpegInput, setFfmpegInput] = useState(settings.ffmpeg_path);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { void refreshDownloads(); void detectFfmpeg().catch(() => {}); }, []);
+  useEffect(() => { setFfmpegInput(settings.ffmpeg_path); }, [settings.ffmpeg_path]);
+
+  const chooseDir = async () => {
+    setError("");
+    try {
+      const picked = await pickDownloadDir();
+      if (picked) await saveDownloadSettings({ download_dir: picked });
+    } catch (e) { setError(e instanceof Error ? e.message : "选择下载目录失败"); }
+  };
+
+  const resetDir = async () => {
+    setError("");
+    try { await saveDownloadSettings({ download_dir: "" }); }
+    catch (e) { setError(e instanceof Error ? e.message : "恢复默认目录失败"); }
+  };
+
+  const saveFfmpeg = async (path: string) => {
+    setBusy(true); setError("");
+    try { await saveDownloadSettings({ ffmpeg_path: path }); }
+    catch (e) { setError(e instanceof Error ? e.message : "保存 FFmpeg 路径失败"); }
+    finally { setBusy(false); }
+  };
+
+  const chooseFfmpeg = async () => {
+    setError("");
+    try {
+      const picked = await pickFfmpegBinary();
+      if (picked) { setFfmpegInput(picked); await saveFfmpeg(picked); }
+    } catch (e) { setError(e instanceof Error ? e.message : "选择 FFmpeg 文件失败"); }
+  };
+
+  return <Section title="下载">
+    <Setting icon={<IDownload size={16}/>} title="默认下载路径" description={settings.download_dir || "系统默认下载目录"}>
+      <div className="flex items-center gap-2 text-[12px]">
+        <button className="px-2.5 py-1.5 rounded-(--r-sm) bg-s3 text-on pressable" onClick={() => void openDownloadDir(settings.download_dir)}>打开</button>
+        <button className="px-2.5 py-1.5 rounded-(--r-sm) bg-s3 text-on pressable" onClick={() => void resetDir()}>默认</button>
+        <button className="px-2.5 py-1.5 rounded-(--r-sm) bg-primary text-on-primary font-medium pressable" onClick={() => void chooseDir()}>更改</button>
+      </div>
+    </Setting>
+    <Setting icon={<IGrid size={16}/>} title="同时下载任务数" description="默认值 3，可设置 1~5 个并发任务">
+      <select className="settings-select" aria-label="同时下载任务数" value={settings.concurrency} onChange={e => void saveDownloadSettings({ concurrency: Number(e.target.value) })}>
+        {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} 个</option>)}
+      </select>
+    </Setting>
+    <div className="px-3.5 py-3 dl-setting-ffmpeg">
+      <div className="text-[12.5px] text-on">FFmpeg 路径（可选）</div>
+      <div className="text-[10.5px] text-mut mt-0.5">
+        {ffmpeg.found ? `已检测到：${ffmpeg.path}` : "未检测到 FFmpeg（合并 m3u8 为 mp4 时需要，留空则自动探测系统 PATH 与常见目录）"}
+      </div>
+      <div className="flex items-center gap-2 mt-2">
+        <input
+          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-(--r-sm) bg-s3 text-[12px] text-on border border-(--surface-border)"
+          placeholder="留空自动探测"
+          value={ffmpegInput}
+          onChange={e => setFfmpegInput(e.target.value)}
+          onBlur={() => { if (ffmpegInput !== settings.ffmpeg_path) void saveFfmpeg(ffmpegInput); }}
+        />
+        <button disabled={busy} className="px-2.5 py-1.5 rounded-(--r-sm) bg-s3 text-[12px] text-on pressable disabled:opacity-50" onClick={() => void chooseFfmpeg()}>浏览</button>
+        <button disabled={busy} className="px-2.5 py-1.5 rounded-(--r-sm) bg-s3 text-[12px] text-on pressable disabled:opacity-50" onClick={() => void saveFfmpeg(ffmpegInput)}>保存</button>
+      </div>
+      {error && <p role="alert" className="hpp-error mt-2">{error}</p>}
+    </div>
+  </Section>;
+}

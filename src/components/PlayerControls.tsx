@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { fmtTime } from "../format";
 import { registerBackHandler } from "../back";
 import { useSeekInput } from "../useSeekInput";
-import { IPip, IHeart, IHeartF, IList, IMore, ICheck, ICompress, IExpand, ILockF, INext, IPauseF, IPlayF, IVol, IVolMute } from "../icons";
+import { IPip, IDownload, IHeart, IHeartF, IList, IMore, ICheck, ICompress, IExpand, ILockF, INext, IPauseF, IPlayF, IVol, IVolMute } from "../icons";
 
 type Props = {
-  favorite?: boolean; onFavorite?: () => void;
+  favorite?: boolean; onFavorite?: () => void; onDownload?: () => void;
   mobilePlayback?: React.ReactElement | null; onEpisodes?: () => void; onMore?: () => void;
   paused: boolean;
   time: number;
@@ -38,7 +38,7 @@ const clock = (s: number) => fmtTime(Math.max(0, s || 0)).padStart(5, "0");
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 export default function PlayerControls({
-  favorite=false, onFavorite, mobilePlayback, onEpisodes, onMore, paused, time, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
+  favorite=false, onFavorite, onDownload, mobilePlayback, onEpisodes, onMore, paused, time, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
   visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = "下一个", onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onPip, onLock, onTheater, onFullscreen, onNext, onPrevious,
 }: Props) {
   const mobile = !!mobilePlayback;
@@ -178,6 +178,7 @@ export default function PlayerControls({
         <button className="player-control" aria-label="画中画" data-tooltip="画中画" onClick={onPip}><IPip size={20}/></button>
         <button className="player-control" aria-label="锁定播放控制" data-tooltip="锁定播放控制" onClick={onLock}><ILockF size={18}/></button>
         {onFavorite&&<button className={`player-control ${favorite?"is-on":""}`} aria-label={favorite?"取消本地收藏":"本地收藏"} aria-pressed={favorite} data-tooltip={favorite?"取消收藏":"收藏"} onClick={onFavorite}>{favorite?<IHeartF size={20}/>:<IHeart size={20}/>}</button>}
+        {onDownload&&<button className="player-control" aria-label="下载" data-tooltip="下载" onClick={onDownload}><IDownload size={19}/></button>}
         {onEpisodes&&<button className="player-control" aria-label="选集" data-tooltip="选集 E" onClick={onEpisodes}><IList size={21}/></button>}
         <button className="player-control" aria-label={fullscreen ? "退出全屏" : "全屏"} data-tooltip={fullscreen ? "退出全屏 Esc" : "全屏 F"} onClick={onFullscreen}>
           {fullscreen ? <ICompress size={19} strokeWidth={1.6} /> : <IExpand size={19} strokeWidth={1.6} />}
