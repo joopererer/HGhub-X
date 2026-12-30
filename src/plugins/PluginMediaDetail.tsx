@@ -25,6 +25,7 @@ import { setMobileOrientation } from "../orientation";
 import { isMobile } from "../environment";
 import MediaDetailSheet from "./MediaDetailSheet";
 import DownloadPickerDialog from "./DownloadPickerDialog";
+import { useDownloadTasks } from "../downloadStore";
 import { setResumeSnapshot } from "../resumePlayback";
 import { peekMetadata, storeMetadata } from './metadataCache';
 
@@ -102,6 +103,18 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const [choices, setChoices] = useState<PreparedMedia["choices"] | null>(null);
   const [switching, setSwitching] = useState(false), startedFromSource = useRef(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const downloadTasks = useDownloadTasks();
+  const downloadedEpIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of downloadTasks) {
+      if (t.plugin_id === plugin.meta.id && t.media_id === mediaId) {
+        for (const ep of t.episodes) {
+          if (ep.status === "done") set.add(ep.episode_id);
+        }
+      }
+    }
+    return set;
+  }, [downloadTasks, plugin.meta.id, mediaId]);
   const [dlToast, setDlToast] = useState("");
   useEffect(() => {
     if (!dlToast) return;
@@ -446,8 +459,9 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     {(currentList?.episodes.length || 0) > 50 && <div className="hg-episode-ranges" aria-label="分集范围">{Array.from({length:Math.ceil((currentList?.episodes.length || 0)/50)},(_,i)=><button key={i} aria-pressed={episodePage===i} onClick={()=>setEpisodePage(i)}>{i*50+1}–{Math.min((i+1)*50,currentList!.episodes.length)}</button>)}</div>}
     {[...new Set(pagedEpisodes.map(e=>e.season))].map(season=><section key={season??"none"}>{season!==undefined&&<h4>{detail?.seasons?.find(s=>s.number===season)?.label||`第 ${season} 季`}</h4>}<div className={`hpp-episodes${hasLongEpisodeLabels ? " hpp-episodes-labeled" : ""}`}>{pagedEpisodes.filter(e=>e.season===season).map(ep=>{
       const status = currentList && episodeStates.get(episodeIdentity(catalogue ?? undefined, currentList.id, ep.id));
+      const isDownloaded = downloadedEpIds.has(ep.id);
       const label = ep.label ?? `第 ${ep.index} 集`;
-      return <button key={ep.id} title={ep.lockReason||ep.title||ep.label} className={highlighted===ep.id?"selected":""} aria-label={label} aria-description={status ? watchLabel[status] : undefined} aria-pressed={highlighted===ep.id} disabled={busy||ep.locked||!canPlay} onClick={()=>beginEpisode(ep)}><span>{ep.label??ep.index}</span>{highlighted===ep.id&&<i aria-hidden="true">▮▮▮</i>}{ep.locked&&<small>不可用</small>}<WatchBadge status={status} placement="episode"/></button>;})}</div></section>)}
+      return <button key={ep.id} title={ep.lockReason||ep.title||ep.label} className={`${highlighted===ep.id?"selected":""}${isDownloaded?" is-downloaded":""}`.trim()} aria-label={label} aria-description={[status ? watchLabel[status] : "", isDownloaded ? "已下载" : ""].filter(Boolean).join(" ") || undefined} aria-pressed={highlighted===ep.id} disabled={busy||ep.locked||!canPlay} onClick={()=>beginEpisode(ep)}><span>{ep.label??ep.index}</span>{highlighted===ep.id&&<i aria-hidden="true">▮▮▮</i>}{ep.locked&&<small>不可用</small>}{isDownloaded&&<b className="hg-dl-badge">已下</b>}<WatchBadge status={status} placement="episode"/></button>;})}</div></section>)}
     {!currentList?.episodes.length && <p className="hg-episode-empty">{detail ? "暂无分集，可尝试其他播放列表" : "正在读取分集…"}</p>}
     {currentList?.next && plugin.methods.includes("media.listEpisodes") && <button className="hg-load-episodes" disabled={busy} onClick={()=>void more()}>加载更多分集</button>}</div>;
   const playbackPanel=<><Notice error={error}/><div className="hpp-playback-options" aria-label="播放选择">{choices && <>

@@ -31,7 +31,10 @@ type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 const TASK_CONCURRENCY_MIN: usize = 1;
 const TASK_CONCURRENCY_MAX: usize = 5;
 const TASK_CONCURRENCY_DEFAULT: usize = 3;
-const HLS_SEG_CONCURRENCY: usize = 3;
+const HLS_CONCURRENCY_MIN: usize = 1;
+const HLS_CONCURRENCY_MAX: usize = 8;
+const HLS_CONCURRENCY_DEFAULT: usize = 6;
+const MIN_VALID_VIDEO_BYTES: u64 = 1024;
 const SEG_TIMEOUT: Duration = Duration::from_secs(45);
 const PLAYLIST_TIMEOUT: Duration = Duration::from_secs(25);
 const EMIT_INTERVAL_MS: u64 = 250;
@@ -56,6 +59,10 @@ fn clamp_concurrency(value: usize) -> usize {
     value.clamp(TASK_CONCURRENCY_MIN, TASK_CONCURRENCY_MAX)
 }
 
+fn clamp_hls_concurrency(value: usize) -> usize {
+    value.clamp(HLS_CONCURRENCY_MIN, HLS_CONCURRENCY_MAX)
+}
+
 /* ───────────────────────── 数据模型 ───────────────────────── */
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -66,10 +73,16 @@ pub struct DownloadSettings {
     pub ffmpeg_path: String,
     #[serde(default = "default_concurrency")]
     pub concurrency: usize,
+    #[serde(default = "default_hls_concurrency")]
+    pub hls_concurrency: usize,
 }
 
 fn default_concurrency() -> usize {
     TASK_CONCURRENCY_DEFAULT
+}
+
+fn default_hls_concurrency() -> usize {
+    HLS_CONCURRENCY_DEFAULT
 }
 
 impl Default for DownloadSettings {
@@ -78,6 +91,7 @@ impl Default for DownloadSettings {
             download_dir: String::new(),
             ffmpeg_path: String::new(),
             concurrency: TASK_CONCURRENCY_DEFAULT,
+            hls_concurrency: HLS_CONCURRENCY_DEFAULT,
         }
     }
 }
@@ -119,6 +133,8 @@ pub struct DownloadTask {
     pub title: String,
     #[serde(default)]
     pub cover: String,
+    #[serde(default)]
+    pub cover_ref: Option<Value>,
     #[serde(default)]
     pub folder: String,
     /// queued | downloading | paused | merging | done | error | canceled
@@ -170,6 +186,8 @@ pub struct DownloadEnqueueInput {
     pub title: String,
     #[serde(default)]
     pub cover: String,
+    #[serde(default)]
+    pub cover_ref: Option<Value>,
     pub episodes: Vec<EnqueueEpisode>,
     #[serde(default)]
     pub stream_index: Option<usize>,
@@ -311,6 +329,7 @@ pub fn bind(app: &AppHandle) {
     if let Ok(text) = std::fs::read_to_string(&settings_path) {
         if let Ok(mut s) = serde_json::from_str::<DownloadSettings>(&text) {
             s.concurrency = clamp_concurrency(s.concurrency);
+            s.hls_concurrency = clamp_hls_concurrency(s.hls_concurrency);
             q.settings = s;
         }
     }
@@ -699,14 +718,35 @@ fn decrypt_aes128(data: &[u8], key: &[u8], iv: &[u8; 16]) -> Result<Vec<u8>, Str
     Ok(decrypted.to_vec())
 }
 
-/* ───────────────────────── HTTP 客户端 ───────────────────────── */
+/* ───────────────────────── HTTP 客户端（全局连接池复用） ───────────────────────── */
 
-fn build_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
+static SEG_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
     reqwest::Client::builder()
-        .timeout(timeout)
+        .timeout(SEG_TIMEOUT)
+        .pool_max_idle_per_host(16)
+        .tcp_nodelay(true)
         .no_proxy()
         .build()
-        .map_err(|e| format!("初始化下载客户端失败：{e}"))
+        .unwrap_or_else(|_| reqwest::Client::new())
+});
+
+static PL_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+    reqwest::Client::builder()
+        .timeout(PLAYLIST_TIMEOUT)
+        .pool_max_idle_per_host(8)
+        .tcp_nodelay(true)
+        .no_proxy()
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+});
+
+fn is_error_content_type(ct: &str) -> bool {
+    let lower = ct.to_ascii_lowercase();
+    lower.contains("text/html")
+        || lower.contains("application/json")
+        || lower.contains("application/xml")
+        || lower.contains("text/xml")
+        || lower.starts_with("text/plain")
 }
 
 async fn fetch_bytes(
@@ -816,7 +856,7 @@ async fn download_direct(
     out_path: &Path,
     cancel: &CancellationToken,
 ) -> Result<(), String> {
-    let client = build_http_client(SEG_TIMEOUT)?;
+    let client = SEG_CLIENT.clone();
     let part_path = out_path.with_extension(format!(
         "{}.part",
         out_path.extension().and_then(|s| s.to_str()).unwrap_or("mp4")
@@ -843,6 +883,11 @@ async fn download_direct(
     }
     if !status.is_success() && status != reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
         return Err(format!("直链返回 HTTP {status}"));
+    }
+    if let Some(ct) = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()) {
+        if is_error_content_type(ct) {
+            return Err(format!("源站返回非视频响应（{ct}），可能是防盗链或地址已失效"));
+        }
     }
 
     let (mut file, mut written, total_bytes) = if status == reqwest::StatusCode::PARTIAL_CONTENT {
@@ -919,6 +964,10 @@ async fn download_direct(
 
     file.flush().await.map_err(|e| format!("刷新文件失败：{e}"))?;
     drop(file);
+    if written < MIN_VALID_VIDEO_BYTES {
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return Err(format!("下载文件异常过小（{written} B），可能是源站错误响应而非视频"));
+    }
     tokio::fs::rename(&part_path, out_path)
         .await
         .map_err(|e| format!("保存文件失败：{e}"))?;
@@ -949,19 +998,25 @@ async fn download_hls(
     out_path: &Path,
     cancel: &CancellationToken,
 ) -> Result<(), String> {
-    let pl_client = build_http_client(PLAYLIST_TIMEOUT)?;
-    let seg_client = build_http_client(SEG_TIMEOUT)?;
+    let pl_client = PL_CLIENT.clone();
+    let seg_client = SEG_CLIENT.clone();
 
     let mut active_url = playlist_url.to_string();
     let mut base_url = Url::parse(&active_url).map_err(|e| format!("无效播放列表地址：{e}"))?;
     let mut text = String::from_utf8(fetch_bytes(&pl_client, &active_url, cancel).await?)
         .map_err(|_| "播放列表编码无效".to_string())?;
+    if !text.trim_start().starts_with("#EXTM3U") {
+        return Err("源站返回的播放列表无效（可能是错误页或防盗链拦截）".to_string());
+    }
 
     if let Some(variant) = pick_master_variant(&text, &base_url) {
         active_url = variant;
         base_url = Url::parse(&active_url).map_err(|e| format!("无效子播放列表地址：{e}"))?;
         text = String::from_utf8(fetch_bytes(&pl_client, &active_url, cancel).await?)
             .map_err(|_| "子播放列表编码无效".to_string())?;
+        if !text.trim_start().starts_with("#EXTM3U") {
+            return Err("源站返回的子播放列表无效".to_string());
+        }
     }
 
     let playlist = parse_media_playlist(&text, &base_url)?;
@@ -1041,7 +1096,8 @@ async fn download_hls(
     }
     emit_tasks_force(app);
 
-    let sem = Arc::new(Semaphore::new(HLS_SEG_CONCURRENCY));
+    let hls_conc = clamp_hls_concurrency(lock_queue().settings.hls_concurrency);
+    let sem = Arc::new(Semaphore::new(hls_conc));
     let hit_403 = Arc::new(AtomicBool::new(false));
     let ep_id = ep.episode_id.clone();
 
@@ -1158,6 +1214,10 @@ async fn download_hls(
         .await
         .map(|m| m.len())
         .unwrap_or(0);
+    if final_size < MIN_VALID_VIDEO_BYTES {
+        let _ = tokio::fs::remove_file(out_path).await;
+        return Err(format!("合并后文件异常过小（{final_size} B），可能是分片无效或源站防盗链拦截"));
+    }
 
     {
         let mut q = lock_queue();
@@ -1518,6 +1578,9 @@ pub async fn download_enqueue(
             if !input.cover.is_empty() && task.cover.is_empty() {
                 task.cover = input.cover;
             }
+            if input.cover_ref.is_some() && task.cover_ref.is_none() {
+                task.cover_ref = input.cover_ref;
+            }
             if !input.source_name.is_empty() {
                 task.source_name = input.source_name;
             }
@@ -1557,6 +1620,7 @@ pub async fn download_enqueue(
                     media_id: input.media_id,
                     title: input.title,
                     cover: input.cover,
+                    cover_ref: input.cover_ref,
                     folder: folder_str,
                     status: "queued".to_string(),
                     episodes,
@@ -1787,6 +1851,7 @@ pub async fn download_settings_set(
     download_dir: Option<String>,
     ffmpeg_path: Option<String>,
     concurrency: Option<usize>,
+    hls_concurrency: Option<usize>,
 ) -> Result<Value, String> {
     let (settings, ffmpeg) = {
         let mut q = lock_queue();
@@ -1805,6 +1870,9 @@ pub async fn download_settings_set(
         }
         if let Some(c) = concurrency {
             q.settings.concurrency = clamp_concurrency(c);
+        }
+        if let Some(hc) = hls_concurrency {
+            q.settings.hls_concurrency = clamp_hls_concurrency(hc);
         }
         let ffmpeg = detect_ffmpeg_path(&q.settings.ffmpeg_path);
         (q.settings.clone(), ffmpeg)

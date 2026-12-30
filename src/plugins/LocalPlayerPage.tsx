@@ -1,54 +1,141 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { openDownloadDir, openLocalExternal } from "../downloadStore";
-import { IBack, IFileText, IPlayF } from "../icons";
+import Feed from "../components/Feed";
+import { formatBytes, openDownloadDir, openLocalExternal } from "../downloadStore";
+import { useStore } from "../store";
+import type { PreparedMedia } from "./client";
+import { IFileText, IPlayF } from "../icons";
 
-export default function LocalPlayerPage({ title, episodeLabel, filePath, onBack }: {
+export interface LocalEpisodeItem {
+  label: string;
+  filePath: string;
+  bytes?: number;
+}
+
+export default function LocalPlayerPage({ title, episodeLabel, filePath, bytes, episodes, onBack }: {
   title: string;
   episodeLabel: string;
   filePath: string;
+  bytes?: number;
+  episodes?: LocalEpisodeItem[];
   onBack: () => void;
 }) {
+  const app = useStore();
+  const list = useMemo<LocalEpisodeItem[]>(
+    () => (episodes && episodes.length ? episodes : [{ label: episodeLabel || title, filePath, bytes }]),
+    [episodes, episodeLabel, title, filePath, bytes],
+  );
+  const [currentIdx, setCurrentIdx] = useState(() => {
+    const idx = list.findIndex((e) => e.filePath === filePath);
+    return idx >= 0 ? idx : 0;
+  });
   const [error, setError] = useState("");
-  const src = convertFileSrc(filePath);
+  const current = list[currentIdx] ?? list[0];
+
+  useEffect(() => {
+    app.setWatching(true);
+    return () => app.setWatching(false);
+  }, []);
+
+  useEffect(() => {
+    setError("");
+  }, [current.filePath]);
+
+  const media = useMemo<PreparedMedia>(() => {
+    return {
+      sessionId: `local-${currentIdx}`,
+      version: 1,
+      url: convertFileSrc(current.filePath),
+      format: "progressive",
+      providerId: "local",
+      playback: { subtitles: [] },
+      choices: {
+        source: { pluginId: "local", servers: [], streams: [], streamIndex: 0 },
+      },
+    };
+  }, [current.filePath, currentIdx]);
+
+  const handleFailure = () => {
+    const vid = document.querySelector<HTMLVideoElement>(".local-unified-player video");
+    const code = vid?.error?.code;
+    const sizeText = current.bytes ? formatBytes(current.bytes) : "未知大小";
+    const codePart = code !== undefined ? `（video.error.code = ${code}，文件大小 ${sizeText}）` : `（文件大小 ${sizeText}）`;
+    setError(`内置播放器无法解码该本地文件${codePart}。可在「更多」或下方使用系统播放器打开。`);
+  };
 
   const openExternal = async () => {
-    setError("");
-    try { await openLocalExternal(filePath); }
+    try { await openLocalExternal(current.filePath); }
     catch (e) { setError(e instanceof Error ? e.message : "无法用系统播放器打开"); }
   };
 
   const openDir = async () => {
-    setError("");
-    try { await openDownloadDir(filePath); }
+    try { await openDownloadDir(current.filePath); }
     catch (e) { setError(e instanceof Error ? e.message : "无法打开目录"); }
   };
 
-  return (
-    <div className="hpp-page refined-page local-player-page">
-      <header className="local-player-header">
-        <button type="button" onClick={onBack} aria-label="返回"><IBack size={20} /></button>
-        <div className="min-w-0 flex-1">
-          <h1>{title}</h1>
-          <p>{episodeLabel || filePath}</p>
-        </div>
-        <div className="local-player-tools">
-          <button type="button" onClick={() => void openDir()}><IFileText size={15} />打开目录</button>
-          <button type="button" className="primary" onClick={() => void openExternal()}><IPlayF size={14} />用系统播放器打开</button>
-        </div>
-      </header>
-      <div className="local-player-stage">
-        {error && <p role="alert" className="hpp-error">{error}</p>}
-        <video
-          key={src}
-          src={src}
-          controls
-          autoPlay
-          playsInline
-          className="local-player-video"
-          onError={() => setError("内置播放器无法解码该本地文件，可点击右上角「用系统播放器打开」。")}
-        />
+  const episodesPanel = list.length > 1 ? (
+    <div className="hpp-episodes">
+      {list.map((ep, idx) => (
+        <button
+          key={ep.filePath}
+          type="button"
+          className={idx === currentIdx ? "selected" : ""}
+          aria-pressed={idx === currentIdx}
+          onClick={() => setCurrentIdx(idx)}
+        >
+          <span>{ep.label || `第 ${idx + 1} 集`}</span>
+        </button>
+      ))}
+    </div>
+  ) : undefined;
+
+  const detailPanel = (
+    <div className="local-panel-actions">
+      <h2>{title}</h2>
+      <p>{current.label}</p>
+      {current.bytes ? <p>文件大小：{formatBytes(current.bytes)}</p> : null}
+      <p className="local-panel-path">{current.filePath}</p>
+      <div className="local-panel-buttons">
+        <button type="button" onClick={() => void openDir()}><IFileText size={14} />打开所在目录</button>
+        <button type="button" className="selected" onClick={() => void openExternal()}><IPlayF size={13} />用系统播放器打开</button>
       </div>
+    </div>
+  );
+
+  const playbackPanel = (
+    <div className="local-panel-actions">
+      <p>当前为本地已下载文件播放，支持倍速、画中画、锁定与全屏。</p>
+      <div className="local-panel-buttons">
+        <button type="button" onClick={() => void openDir()}><IFileText size={14} />打开所在目录</button>
+        <button type="button" className="selected" onClick={() => void openExternal()}><IPlayF size={13} />用系统播放器打开</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="legacy-media-page hg-watching local-unified-player">
+      <Feed
+        mode="full"
+        media={media}
+        position={0}
+        active
+        error={error}
+        onRetry={() => { setError(""); void openExternal(); }}
+        title={title}
+        author="本地播放"
+        episodeLabel={current.label}
+        episodeCount={list.length > 1 ? list.length : undefined}
+        onBack={onBack}
+        onPreviousEpisode={currentIdx > 0 ? () => setCurrentIdx((i) => Math.max(0, i - 1)) : undefined}
+        onNextEpisode={currentIdx < list.length - 1 ? () => setCurrentIdx((i) => Math.min(list.length - 1, i + 1)) : undefined}
+        onPosition={() => {}}
+        onFailure={handleFailure}
+        panels={{
+          detail: detailPanel,
+          episodes: episodesPanel,
+          playback: playbackPanel,
+        }}
+      />
     </div>
   );
 }

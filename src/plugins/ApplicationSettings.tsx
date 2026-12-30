@@ -180,6 +180,11 @@ function DownloadSettingsSection() {
         {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} 个</option>)}
       </select>
     </Setting>
+    <Setting icon={<IGrid size={16}/>} title="HLS 分片并发数" description="默认 6，可设置 1~8 路并发拉取分片">
+      <select className="settings-select" aria-label="HLS 分片并发数" value={settings.hls_concurrency ?? 6} onChange={e => void saveDownloadSettings({ hls_concurrency: Number(e.target.value) })}>
+        {[1, 2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n} 路</option>)}
+      </select>
+    </Setting>
     <div className="px-3.5 py-3 dl-setting-ffmpeg">
       <div className="text-[12.5px] text-on">FFmpeg 路径（可选）</div>
       <div className="text-[10.5px] text-mut mt-0.5">

@@ -168,6 +168,7 @@ export default function DownloadPickerDialog({ target, onClose, onEnqueued }: {
         media_id: target.mediaId,
         title: detail?.title || target.title,
         cover: target.cover || "",
+        cover_ref: detail?.cover ?? null,
         episodes: chosen,
         stream_index: target.streamIndex ?? 0,
         resolver_id: target.resolverId ?? null,

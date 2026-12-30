@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { ImageRef } from "./plugins/protocol";
 
 export type DownloadStatus = "queued" | "downloading" | "paused" | "merging" | "done" | "error" | "canceled";
 
@@ -9,6 +10,7 @@ export interface DownloadSettings {
   download_dir: string;
   ffmpeg_path: string;
   concurrency: number;
+  hls_concurrency: number;
 }
 
 export interface FfmpegStatus {
@@ -37,6 +39,7 @@ export interface DownloadTask {
   media_id: string;
   title: string;
   cover: string;
+  cover_ref?: ImageRef | null;
   folder: string;
   status: DownloadStatus;
   episodes: EpisodeDownload[];
@@ -64,6 +67,7 @@ export interface DownloadEnqueueInput {
   media_id: string;
   title: string;
   cover: string;
+  cover_ref?: ImageRef | null;
   episodes: EnqueueEpisodeInput[];
   stream_index?: number;
   resolver_id?: string | null;
@@ -78,7 +82,7 @@ type Snapshot = {
 
 let snapshot: Snapshot = {
   tasks: [],
-  settings: { download_dir: "", ffmpeg_path: "", concurrency: 3 },
+  settings: { download_dir: "", ffmpeg_path: "", concurrency: 3, hls_concurrency: 6 },
   ffmpeg: { found: false, path: "" },
   ready: false,
 };
@@ -202,6 +206,7 @@ export async function saveDownloadSettings(patch: Partial<DownloadSettings>): Pr
     downloadDir: patch.download_dir,
     ffmpegPath: patch.ffmpeg_path,
     concurrency: patch.concurrency,
+    hlsConcurrency: patch.hls_concurrency,
   });
   updateSnapshot({ settings: res.settings, ffmpeg: res.ffmpeg });
   return res;

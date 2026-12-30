@@ -20,6 +20,7 @@ import {
   type DownloadTask,
 } from "../downloadStore";
 import { IBack, IClose, IDownload, IFileText, IPauseF, IPlayF, ITrash } from "../icons";
+import { useAssetUrls } from "../plugins/MediaCards";
 
 type DlTab = "all" | "active" | "done";
 type SortKey = "recent" | "name" | "size";
@@ -34,16 +35,22 @@ const STATUS_LABEL: Record<DownloadStatus, string> = {
   canceled: "已取消",
 };
 
-function TaskThumb({ cover, title }: { cover?: string; title: string }) {
+function TaskThumb({ task }: { task: DownloadTask }) {
   const [broken, setBroken] = useState(false);
-  useEffect(() => { setBroken(false); }, [cover]);
-  const show = !!cover && !broken;
+  const assets = useMemo(
+    () => (task.cover_ref ? [task.cover_ref] : []),
+    [task.cover_ref],
+  );
+  const urls = useAssetUrls(task.plugin_id, assets);
+  const src = urls[0] || task.cover;
+  useEffect(() => { setBroken(false); }, [src]);
+  const show = !!src && !broken;
   return (
     <div className="dl-task-thumb">
       {show ? (
-        <img src={cover} alt="" loading="lazy" onError={() => setBroken(true)} />
+        <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
       ) : (
-        <span>{[...title].slice(0, 1).join("") || "剧"}</span>
+        <span>{[...task.title].slice(0, 1).join("") || "剧"}</span>
       )}
     </div>
   );
@@ -51,7 +58,7 @@ function TaskThumb({ cover, title }: { cover?: string; title: string }) {
 
 export default function Downloads({ onBack, onPlayLocal }: {
   onBack: () => void;
-  onPlayLocal: (title: string, episodeLabel: string, filePath: string) => void;
+  onPlayLocal: (title: string, episodeLabel: string, filePath: string, bytes?: number, episodes?: { label: string; filePath: string; bytes?: number }[]) => void;
 }) {
   const tasks = useDownloadTasks();
   const [tab, setTab] = useState<DlTab>("all");
@@ -214,11 +221,14 @@ export default function Downloads({ onBack, onPlayLocal }: {
                 const bytes = taskBytes(task);
                 const doneEpCount = task.episodes.filter((e) => e.status === "done").length;
                 const speedText = task.status === "downloading" ? formatSpeed(task.speed) : "";
-                const firstPlayable = task.episodes.find((e) => e.status === "done" && e.file_path);
+                const doneEps = task.episodes
+                  .filter((e) => e.status === "done" && e.file_path)
+                  .map((e) => ({ label: e.label || `第 ${e.index} 集`, filePath: e.file_path, bytes: e.bytes }));
+                const firstPlayable = doneEps[0];
 
                 return (
                   <article key={task.id} className="dl-task-card">
-                    <TaskThumb cover={task.cover} title={task.title} />
+                    <TaskThumb task={task} />
                     <div className="dl-task-main">
                       <div className="dl-task-title-row">
                         <strong className="clamp-1">{task.title}</strong>
@@ -282,12 +292,12 @@ export default function Downloads({ onBack, onPlayLocal }: {
                               <button
                                 type="button"
                                 className="primary"
-                                onClick={() => onPlayLocal(task.title, firstPlayable.label, firstPlayable.file_path)}
+                                onClick={() => onPlayLocal(task.title, firstPlayable.label, firstPlayable.filePath, firstPlayable.bytes, doneEps)}
                               >
                                 <IPlayF size={12} />本地播放
                               </button>
                             )}
-                            <button type="button" onClick={() => void run(() => openDownloadDir(firstPlayable?.file_path || task.folder))}>
+                            <button type="button" onClick={() => void run(() => openDownloadDir(firstPlayable?.filePath || task.folder))}>
                               <IFileText size={13} />打开所在目录
                             </button>
                             <button type="button" className="danger" onClick={() => { setDeleteFiles(false); setRemoveTarget(task); }}>
@@ -297,15 +307,15 @@ export default function Downloads({ onBack, onPlayLocal }: {
                         )}
                       </div>
 
-                      {isDone && task.episodes.length > 1 && (
+                      {isDone && doneEps.length > 1 && (
                         <div className="dl-done-episodes">
-                          {task.episodes.filter((e) => e.status === "done" && e.file_path).map((ep) => (
+                          {doneEps.map((ep) => (
                             <button
-                              key={ep.episode_id}
+                              key={ep.filePath}
                               type="button"
-                              onClick={() => onPlayLocal(task.title, ep.label, ep.file_path)}
+                              onClick={() => onPlayLocal(task.title, ep.label, ep.filePath, ep.bytes, doneEps)}
                             >
-                              <IPlayF size={10} />{ep.label || `第 ${ep.index} 集`}
+                              <IPlayF size={10} />{ep.label}
                             </button>
                           ))}
                         </div>
