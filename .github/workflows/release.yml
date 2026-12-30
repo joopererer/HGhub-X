@@ -171,7 +171,7 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
 
-  # ================= macOS：三种架构的 DMG + APP =================
+  # ================= macOS：arm64 / x64 的 DMG + APP =================
   macos:
     name: macOS (${{ matrix.name }})
     runs-on: macos-latest
@@ -185,9 +185,6 @@ jobs:
           - target: x86_64-apple-darwin
             name: Intel (x64)
             arch: x64
-          - target: universal-apple-darwin
-            name: Universal (通用版)
-            arch: universal
 
     steps:
       - uses: actions/checkout@v4
@@ -243,9 +240,10 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
 
-  # ================= iOS：未签名 IPA =================
+  # ================= iOS：未签名 IPA（仅手动触发） =================
   ios:
     name: iOS Build (IPA)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     env:
       APPLE_DEVELOPMENT_TEAM: "ABCDE12345"
@@ -373,7 +371,7 @@ jobs:
   # ================= 发布 =================
   release:
     name: Publish GitHub Release
-    needs: [windows, android, macos, ios, linux]
+    needs: [windows, android, macos, linux]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
