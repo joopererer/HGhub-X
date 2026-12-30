@@ -67,7 +67,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       pluginId: plugin.meta.id,
       mediaId,
       title: d.title,
-      cover: undefined,
+      coverRef: d.cover,
       playlistId: c.playlistId || "",
       episodeId: c.ep.id,
       episodeLabel: c.ep.label || c.ep.title || `第 ${c.ep.index} 集`,

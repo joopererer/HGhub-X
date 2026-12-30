@@ -1,5 +1,6 @@
 /* 全局「最近播放/当前播放」轻量快照，供右下角悬浮迷你恢复条使用。 */
 import { useSyncExternalStore } from "react";
+import type { ImageRef } from "./plugins/protocol";
 
 const STORAGE_KEY = "hpp.resumePlayback.v1";
 
@@ -8,6 +9,7 @@ export interface ResumePlaybackSnapshot {
   mediaId: string;
   title: string;
   cover?: string;
+  coverRef?: ImageRef;
   playlistId: string;
   episodeId: string;
   episodeLabel: string;

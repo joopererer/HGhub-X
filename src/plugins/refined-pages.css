@@ -1317,22 +1317,84 @@ html[data-legacy-flex-gap] [data-card-columns] .hpp-category-page .hpp-preview-s
   display:flex;
   align-items:center;
   gap:10px;
-  max-width:min(380px, calc(100vw - 40px));
+  max-width:min(400px, calc(100vw - 40px));
   padding:8px 10px;
   border-radius:14px;
-  background:rgba(24,26,30,.78);
-  backdrop-filter:blur(16px);
-  -webkit-backdrop-filter:blur(16px);
-  border:1px solid rgba(255,255,255,.12);
-  box-shadow:0 12px 32px rgba(0,0,0,.38);
+  background:rgba(22,24,30,.58);
+  backdrop-filter:blur(16px) saturate(150%);
+  -webkit-backdrop-filter:blur(16px) saturate(150%);
+  border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 12px 32px rgba(0,0,0,.36), inset 0 1px 0 rgba(255,255,255,.08);
   color:#f3f3f3;
+  cursor:grab;
+  touch-action:none;
+  user-select:none;
+  -webkit-user-select:none;
+  transition:border-radius .2s ease, padding .2s ease, box-shadow .2s ease, opacity .2s ease;
+}
+.mini-resume-bar.is-dragging {
+  cursor:grabbing;
+  transition:none;
+  box-shadow:0 16px 38px rgba(0,0,0,.46), inset 0 1px 0 rgba(255,255,255,.12);
+}
+.mini-resume-bar.is-collapsed {
+  height:auto;
+  max-height:68px;
+  padding:6px;
+  gap:0;
+  cursor:pointer;
+}
+.mini-resume-bar.is-collapsed.is-right {
+  border-top-right-radius:0;
+  border-bottom-right-radius:0;
+  border-right:0;
+  padding-right:8px;
+}
+.mini-resume-bar.is-collapsed.is-left {
+  border-top-left-radius:0;
+  border-bottom-left-radius:0;
+  border-left:0;
+  padding-left:8px;
+}
+.mini-resume-handle {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+.mini-resume-thumb.is-mini {
+  position:relative;
+  width:34px;
+  height:44px;
+  border-radius:6px;
+}
+.mini-resume-mini-play {
+  position:absolute;
+  inset:0;
+  display:grid;
+  place-items:center;
+  background:rgba(0,0,0,.35);
+  color:#fff;
 }
 .theme-light .mini-resume-bar {
-  background:rgba(250,248,242,.86);
+  background:rgba(250,248,242,.66);
   border-color:rgba(0,0,0,.1);
-  box-shadow:0 12px 28px rgba(0,0,0,.14);
+  box-shadow:0 12px 28px rgba(0,0,0,.14), inset 0 1px 0 rgba(255,255,255,.55);
   color:#1a1a1a;
 }
+.mini-resume-collapse {
+  flex-shrink:0;
+  width:24px;
+  height:24px;
+  padding:0;
+  border-radius:999px;
+  display:grid;
+  place-items:center;
+  background:transparent;
+  color:inherit;
+  opacity:.65;
+  cursor:pointer;
+}
+.mini-resume-collapse:hover {opacity:1;background:rgba(128,128,128,.2)}
 .mini-resume-thumb {
   width:38px;
   height:50px;

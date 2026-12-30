@@ -212,6 +212,7 @@ static SETTINGS_FILE: Lazy<RwLock<Option<PathBuf>>> = Lazy::new(|| RwLock::new(N
 static DEFAULT_DIR: Lazy<RwLock<Option<PathBuf>>> = Lazy::new(|| RwLock::new(None));
 static PERSIST_GUARD: Mutex<()> = Mutex::new(());
 static LAST_EMIT_MS: AtomicU64 = AtomicU64::new(0);
+static REQ_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn lock_queue() -> std::sync::MutexGuard<'static, DownloadQueue> {
     MANAGER.lock().unwrap_or_else(|e| e.into_inner())
@@ -397,15 +398,48 @@ fn sanitize_name(raw: &str) -> String {
     safe
 }
 
-fn episode_filename(ep: &EpisodeDownload, ext: &str) -> String {
-    let label = if !ep.label.trim().is_empty() {
-        ep.label.trim().to_string()
+fn is_generic_ep_label(raw: &str) -> bool {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return true;
+    }
+    matches!(
+        trimmed.as_str(),
+        "播放"
+            | "正片"
+            | "完整版"
+            | "高清"
+            | "超清"
+            | "标清"
+            | "蓝光"
+            | "hd"
+            | "fhd"
+            | "1080p"
+            | "720p"
+            | "4k"
+            | "play"
+            | "default"
+            | "电影"
+            | "全集"
+            | "立即播放"
+            | "在线观看"
+    )
+}
+
+fn episode_filename(title: &str, episode_count: usize, ep: &EpisodeDownload, ext: &str) -> String {
+    let safe_title = sanitize_name(title);
+    let raw_label = ep.label.trim();
+    if episode_count <= 1 {
+        return format!("{safe_title}.{ext}");
+    }
+    let ep_part = if !is_generic_ep_label(raw_label) {
+        sanitize_name(raw_label)
     } else if ep.index > 0 {
         format!("第{:02}集", ep.index)
     } else {
-        ep.episode_id.clone()
+        sanitize_name(&ep.episode_id)
     };
-    format!("{}.{}", sanitize_name(&label), ext)
+    format!("{safe_title} - {ep_part}.{ext}")
 }
 
 /* ───────────────────────── FFmpeg 探测与合并 ───────────────────────── */
@@ -1153,6 +1187,8 @@ async fn run_episode(
     task_id: u64,
     plugin_id: &str,
     media_id: &str,
+    title: &str,
+    episode_count: usize,
     stream_index: usize,
     resolver_id: Option<String>,
     folder: &Path,
@@ -1172,7 +1208,8 @@ async fn run_episode(
             return Err(CANCELED_ERR.to_string());
         }
 
-        let req_id = format!("dl-{task_id}-{}-{}", ep.episode_id, now_ms());
+        let seq = REQ_SEQ.fetch_add(1, Ordering::Relaxed);
+        let req_id = format!("dl-{task_id}-{}-{seq}", now_ms());
         let args = json!({
             "mediaId": media_id,
             "playlistId": ep.playlist_id,
@@ -1194,7 +1231,7 @@ async fn run_episode(
         } else {
             direct_ext(&prepared.format, &prepared.url)
         };
-        let out_path = folder.join(episode_filename(ep, ext));
+        let out_path = folder.join(episode_filename(title, episode_count, ep, ext));
 
         let result = if is_hls {
             download_hls(app, task_id, ep, &prepared.url, folder, &out_path, cancel).await
@@ -1325,6 +1362,8 @@ async fn worker_loop(app: AppHandle) {
                 task_snapshot.id,
                 &task_snapshot.plugin_id,
                 &task_snapshot.media_id,
+                &task_snapshot.title,
+                task_snapshot.episodes.len(),
                 task_snapshot.stream_index,
                 task_snapshot.resolver_id.clone(),
                 &folder,
@@ -1431,7 +1470,7 @@ pub async fn download_enqueue(
     let folder = dl_root.join(sanitize_name(&input.title));
     let folder_str = folder.to_string_lossy().to_string();
 
-    let task_id = {
+    let (task_id, added, skipped) = {
         let mut q = lock_queue();
         let existing_idx = q.tasks.iter().position(|t| {
             t.plugin_id == input.plugin_id
@@ -1442,10 +1481,19 @@ pub async fn download_enqueue(
         if let Some(idx) = existing_idx {
             let task = &mut q.tasks[idx];
             let mut added = 0usize;
+            let mut skipped = 0usize;
             for ep in input.episodes {
                 if let Some(found) = task.episodes.iter_mut().find(|e| e.episode_id == ep.episode_id)
                 {
-                    if matches!(found.status.as_str(), "error" | "paused" | "canceled") {
+                    let done_exists = found.status == "done"
+                        && (found.file_path.is_empty() || Path::new(&found.file_path).is_file());
+                    let active = matches!(
+                        found.status.as_str(),
+                        "queued" | "downloading" | "merging" | "paused"
+                    );
+                    if done_exists || active {
+                        skipped += 1;
+                    } else {
                         found.status = "queued".to_string();
                         found.error.clear();
                         added += 1;
@@ -1478,10 +1526,11 @@ pub async fn download_enqueue(
                 task.error.clear();
             }
             task.updated_at = now;
-            task.id
+            (task.id, added, skipped)
         } else {
             let id = q.next_id;
             q.next_id += 1;
+            let count = input.episodes.len();
             let episodes = input
                 .episodes
                 .into_iter()
@@ -1524,14 +1573,16 @@ pub async fn download_enqueue(
                     sample_at: 0,
                 },
             );
-            id
+            (id, count, 0usize)
         }
     };
 
-    persist_tasks();
-    emit_tasks_force(&app);
-    spawn_workers(&app);
-    Ok(json!({ "id": task_id }))
+    if added > 0 {
+        persist_tasks();
+        emit_tasks_force(&app);
+        spawn_workers(&app);
+    }
+    Ok(json!({ "id": task_id, "added": added, "skipped": skipped }))
 }
 
 #[tauri::command]

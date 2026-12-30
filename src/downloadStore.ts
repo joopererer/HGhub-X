@@ -150,11 +150,21 @@ export function initDownloadStore(): Promise<void> {
   return initPromise;
 }
 
-export async function enqueueDownload(input: DownloadEnqueueInput): Promise<number> {
+export interface EnqueueResult {
+  id: number;
+  added: number;
+  skipped: number;
+}
+
+export async function enqueueDownload(input: DownloadEnqueueInput): Promise<EnqueueResult> {
   void initDownloadStore();
-  const res = await invoke<{ id: number }>("download_enqueue", { input });
+  const res = await invoke<{ id: number; added?: number; skipped?: number }>("download_enqueue", { input });
   await refreshDownloads();
-  return res.id;
+  return {
+    id: res.id,
+    added: typeof res.added === "number" ? res.added : input.episodes.length,
+    skipped: typeof res.skipped === "number" ? res.skipped : 0,
+  };
 }
 
 export async function pauseDownload(id: number): Promise<void> {

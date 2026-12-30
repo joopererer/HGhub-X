@@ -89,10 +89,22 @@ export default function DownloadPickerDialog({ target, onClose, onEnqueued }: {
     return map;
   }, [tasks, target.pluginId, target.mediaId]);
 
+  const isBlockedStatus = (st?: string) =>
+    st === "done" || st === "queued" || st === "downloading" || st === "merging" || st === "paused";
+
+  const statusBadgeLabel = (st?: string) => {
+    if (st === "done") return "已下载";
+    if (st === "downloading") return "下载中";
+    if (st === "merging") return "合并中";
+    if (st === "paused") return "已暂停";
+    if (st === "queued") return "队列中";
+    return "";
+  };
+
   useEffect(() => {
     if (preselectedRef.current || !target.defaultSelectedEpisodeId || !episodes.length) return;
     const ep = episodes.find((e) => e.id === target.defaultSelectedEpisodeId);
-    if (ep && !ep.locked && existingStatus.get(ep.id) !== "done") {
+    if (ep && !ep.locked && !isBlockedStatus(existingStatus.get(ep.id))) {
       setSelected(new Set([ep.id]));
     }
     preselectedRef.current = true;
@@ -107,10 +119,14 @@ export default function DownloadPickerDialog({ target, onClose, onEnqueued }: {
     });
   };
 
+  const availableCount = episodes.filter(
+    (ep) => !ep.locked && !isBlockedStatus(existingStatus.get(ep.id)),
+  ).length;
+
   const selectAllAvailable = () => {
     const next = new Set<string>();
     for (const ep of episodes) {
-      if (!ep.locked && existingStatus.get(ep.id) !== "done") next.add(ep.id);
+      if (!ep.locked && !isBlockedStatus(existingStatus.get(ep.id))) next.add(ep.id);
     }
     setSelected(next);
   };
@@ -118,7 +134,7 @@ export default function DownloadPickerDialog({ target, onClose, onEnqueued }: {
   const invertSelection = () => {
     const next = new Set<string>();
     for (const ep of episodes) {
-      if (ep.locked || existingStatus.get(ep.id) === "done") continue;
+      if (ep.locked || isBlockedStatus(existingStatus.get(ep.id))) continue;
       if (!selected.has(ep.id)) next.add(ep.id);
     }
     setSelected(next);
@@ -129,19 +145,24 @@ export default function DownloadPickerDialog({ target, onClose, onEnqueued }: {
     setSubmitting(true);
     setError("");
     try {
-      const chosen: EnqueueEpisodeInput[] = episodes
-        .filter((ep) => selected.has(ep.id))
-        .map((ep) => ({
-          episode_id: ep.id,
-          playlist_id: activePlaylist?.id ?? null,
-          label: ep.label || ep.title || `第 ${ep.index} 集`,
-          index: ep.index,
-        }));
+      const rawChosen = episodes.filter((ep) => selected.has(ep.id));
+      const fresh = rawChosen.filter((ep) => !isBlockedStatus(existingStatus.get(ep.id)));
+      const localSkipped = rawChosen.length - fresh.length;
+      if (!fresh.length) {
+        setDoneMsg(`已跳过 ${localSkipped} 个已下载/队列中的分集`);
+        return;
+      }
+      const chosen: EnqueueEpisodeInput[] = fresh.map((ep) => ({
+        episode_id: ep.id,
+        playlist_id: activePlaylist?.id ?? null,
+        label: ep.label || ep.title || `第 ${ep.index} 集`,
+        index: ep.index,
+      }));
       const sourceName =
         target.sourceName ||
         host.sources.find((p) => p.meta.id === target.pluginId)?.meta.name ||
         target.pluginId;
-      const taskId = await enqueueDownload({
+      const res = await enqueueDownload({
         plugin_id: target.pluginId,
         source_name: sourceName,
         media_id: target.mediaId,
@@ -151,9 +172,18 @@ export default function DownloadPickerDialog({ target, onClose, onEnqueued }: {
         stream_index: target.streamIndex ?? 0,
         resolver_id: target.resolverId ?? null,
       });
-      setDoneMsg(`已加入下载队列（${chosen.length} 集）`);
-      onEnqueued?.(taskId, chosen.length);
-      window.setTimeout(onClose, 450);
+      const totalSkipped = localSkipped + res.skipped;
+      if (res.added === 0) {
+        setDoneMsg(`已跳过 ${totalSkipped} 个已下载/队列中的分集`);
+        return;
+      }
+      setDoneMsg(
+        totalSkipped > 0
+          ? `已加入 ${res.added} 集，已跳过 ${totalSkipped} 个已存在分集`
+          : `已加入下载队列（${res.added} 集）`,
+      );
+      onEnqueued?.(res.id, res.added);
+      window.setTimeout(onClose, 550);
     } catch (e) {
       setError(pluginError(e));
     } finally {
@@ -212,22 +242,21 @@ export default function DownloadPickerDialog({ target, onClose, onEnqueued }: {
               <div className="dl-picker-grid">
                 {episodes.map((ep) => {
                   const st = existingStatus.get(ep.id);
-                  const isDone = st === "done";
-                  const inQueue = st === "queued" || st === "downloading" || st === "merging" || st === "paused";
+                  const blocked = isBlockedStatus(st);
+                  const badge = statusBadgeLabel(st);
                   const isSel = selected.has(ep.id);
                   return (
                     <button
                       key={ep.id}
                       type="button"
-                      disabled={!!ep.locked || isDone}
+                      disabled={!!ep.locked || blocked}
                       aria-pressed={isSel}
-                      className={`dl-ep-chip ${isSel ? "is-selected" : ""} ${isDone ? "is-done" : ""}`}
+                      className={`dl-ep-chip ${isSel ? "is-selected" : ""} ${st === "done" ? "is-done" : ""}`}
                       onClick={() => toggleEp(ep.id)}
                     >
                       <span>{ep.label || ep.title || `第 ${ep.index} 集`}</span>
-                      {isDone && <small>已下载</small>}
-                      {!isDone && inQueue && <small>队列中</small>}
-                      {ep.locked && <small>不可用</small>}
+                      {badge && <small>{badge}</small>}
+                      {!badge && ep.locked && <small>不可用</small>}
                     </button>
                   );
                 })}
@@ -238,9 +267,13 @@ export default function DownloadPickerDialog({ target, onClose, onEnqueued }: {
 
         <footer className="dl-picker-footer">
           <button type="button" onClick={onClose}>取消</button>
-          <button type="button" className="primary" disabled={!selected.size || submitting} onClick={() => void submit()}>
+          <button type="button" className="primary" disabled={!selected.size || submitting || (episodes.length > 0 && availableCount === 0)} onClick={() => void submit()}>
             <IDownload size={15} />
-            {submitting ? "加入中…" : `开始下载 (${selected.size})`}
+            {episodes.length > 0 && availableCount === 0
+              ? "已下载 / 队列中"
+              : submitting
+                ? "加入中…"
+                : `开始下载 (${selected.size})`}
           </button>
         </footer>
       </div>
