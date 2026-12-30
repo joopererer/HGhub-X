@@ -1270,11 +1270,17 @@ async fn run_episode(
 
         let seq = REQ_SEQ.fetch_add(1, Ordering::Relaxed);
         let req_id = format!("dl-{task_id}-{}-{seq}", now_ms());
-        let args = json!({
-            "mediaId": media_id,
-            "playlistId": ep.playlist_id,
-            "episodeId": ep.episode_id,
-        });
+        let mut args_map = serde_json::Map::new();
+        args_map.insert("mediaId".to_string(), json!(media_id));
+        args_map.insert("episodeId".to_string(), json!(ep.episode_id));
+        args_map.insert(
+            "reason".to_string(),
+            json!(if refreshed_403 { "refresh" } else { "play" }),
+        );
+        if let Some(pid) = ep.playlist_id.as_deref().filter(|s| !s.is_empty()) {
+            args_map.insert("playlistId".to_string(), json!(pid));
+        }
+        let args = Value::Object(args_map);
         let prepared = manager
             .prepare_media(plugin_id, args, stream_index, resolver_id.clone(), req_id)
             .await

@@ -1,18 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import Feed from "../components/Feed";
-import { formatBytes, openDownloadDir, openLocalExternal } from "../downloadStore";
+import { formatBytes, openDownloadDir, openLocalExternal, useDownloadTasks } from "../downloadStore";
 import { useStore } from "../store";
-import type { PreparedMedia } from "./client";
+import { pluginCommand, type PreparedMedia } from "./client";
+import type { MediaDetail } from "./protocol";
 import { IFileText, IPlayF } from "../icons";
 
 export interface LocalEpisodeItem {
+  episodeId?: string;
   label: string;
   filePath: string;
   bytes?: number;
 }
 
-export default function LocalPlayerPage({ title, episodeLabel, filePath, bytes, episodes, onBack }: {
+export default function LocalPlayerPage({ pluginId, mediaId, title, episodeLabel, filePath, bytes, episodes, onBack }: {
+  pluginId?: string;
+  mediaId?: string;
   title: string;
   episodeLabel: string;
   filePath: string;
@@ -21,6 +25,7 @@ export default function LocalPlayerPage({ title, episodeLabel, filePath, bytes, 
   onBack: () => void;
 }) {
   const app = useStore();
+  const tasks = useDownloadTasks();
   const list = useMemo<LocalEpisodeItem[]>(
     () => (episodes && episodes.length ? episodes : [{ label: episodeLabel || title, filePath, bytes }]),
     [episodes, episodeLabel, title, filePath, bytes],
@@ -30,6 +35,7 @@ export default function LocalPlayerPage({ title, episodeLabel, filePath, bytes, 
     return idx >= 0 ? idx : 0;
   });
   const [error, setError] = useState("");
+  const [remoteDetail, setRemoteDetail] = useState<MediaDetail | null>(null);
   const current = list[currentIdx] ?? list[0];
 
   useEffect(() => {
@@ -41,19 +47,62 @@ export default function LocalPlayerPage({ title, episodeLabel, filePath, bytes, 
     setError("");
   }, [current.filePath]);
 
-  const media = useMemo<PreparedMedia>(() => {
-    return {
-      sessionId: `local-${currentIdx}`,
-      version: 1,
-      url: convertFileSrc(current.filePath),
-      format: "progressive",
-      providerId: "local",
-      playback: { subtitles: [] },
-      choices: {
-        source: { pluginId: "local", servers: [], streams: [], streamIndex: 0 },
-      },
+  // 按需拉取完整剧集列表（离线或失败时自动降级为仅显示已下载分集）
+  useEffect(() => {
+    if (!pluginId || !mediaId) return;
+    let live = true;
+    const requestId = crypto.randomUUID();
+    void pluginCommand<MediaDetail>("call", {
+      id: pluginId,
+      method: "media.getDetail",
+      args: { id: mediaId },
+      requestId,
+    }).then((res) => {
+      if (live) setRemoteDetail(res);
+    }).catch(() => {
+      // 离线或插件不可用时静默降级为已下载列表
+    });
+    return () => {
+      live = false;
+      void pluginCommand("cancel", { requestId }).catch(() => {});
     };
-  }, [current.filePath, currentIdx]);
+  }, [pluginId, mediaId]);
+
+  const downloadedMap = useMemo(() => {
+    const map = new Map<string, LocalEpisodeItem>();
+    for (const item of list) {
+      if (item.episodeId) map.set(item.episodeId, item);
+    }
+    if (pluginId && mediaId) {
+      for (const t of tasks) {
+        if (t.plugin_id === pluginId && t.media_id === mediaId) {
+          for (const ep of t.episodes) {
+            if (ep.status === "done" && ep.file_path) {
+              map.set(ep.episode_id, {
+                episodeId: ep.episode_id,
+                label: ep.label || `第 ${ep.index} 集`,
+                filePath: ep.file_path,
+                bytes: ep.bytes,
+              });
+            }
+          }
+        }
+      }
+    }
+    return map;
+  }, [list, tasks, pluginId, mediaId]);
+
+  const media = useMemo<PreparedMedia>(() => ({
+    sessionId: `local-${currentIdx}`,
+    version: 1,
+    url: convertFileSrc(current.filePath),
+    format: "progressive",
+    providerId: "local",
+    playback: { subtitles: [] },
+    choices: {
+      source: { pluginId: "local", servers: [], streams: [], streamIndex: 0 },
+    },
+  }), [current.filePath, currentIdx]);
 
   const handleFailure = () => {
     const vid = document.querySelector<HTMLVideoElement>(".local-unified-player video");
@@ -73,13 +122,47 @@ export default function LocalPlayerPage({ title, episodeLabel, filePath, bytes, 
     catch (e) { setError(e instanceof Error ? e.message : "无法打开目录"); }
   };
 
-  const episodesPanel = list.length > 1 ? (
+  const remotePlaylist = remoteDetail?.playlists?.[0];
+  const episodesPanel = remotePlaylist?.episodes?.length ? (
+    <div className="hpp-episodes">
+      {remotePlaylist.episodes.map((ep) => {
+        const local = downloadedMap.get(ep.id);
+        const isCurrent = local ? local.filePath === current.filePath : false;
+        const label = ep.label || ep.title || `第 ${ep.index} 集`;
+        return (
+          <button
+            key={ep.id}
+            type="button"
+            disabled={!!ep.locked}
+            className={`${isCurrent ? "selected " : ""}${local ? "is-downloaded" : "is-not-downloaded"}`.trim()}
+            aria-pressed={isCurrent}
+            title={local ? `${label}（已下载，本地秒开）` : `${label}（未下载，点击在线播放）`}
+            onClick={() => {
+              if (local) {
+                const idx = list.findIndex((item) => item.filePath === local.filePath);
+                if (idx >= 0) setCurrentIdx(idx);
+              } else if (pluginId && mediaId) {
+                app.replace({
+                  kind: "media",
+                  pluginId,
+                  mediaId,
+                  start: { playlistId: remotePlaylist.id, episodeId: ep.id, positionSec: 0 },
+                });
+              }
+            }}
+          >
+            <span>{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  ) : list.length > 1 ? (
     <div className="hpp-episodes">
       {list.map((ep, idx) => (
         <button
           key={ep.filePath}
           type="button"
-          className={idx === currentIdx ? "selected" : ""}
+          className={`${idx === currentIdx ? "selected " : ""}is-downloaded`.trim()}
           aria-pressed={idx === currentIdx}
           onClick={() => setCurrentIdx(idx)}
         >
@@ -112,6 +195,8 @@ export default function LocalPlayerPage({ title, episodeLabel, filePath, bytes, 
     </div>
   );
 
+  const totalCount = remotePlaylist?.episodes?.length || list.length;
+
   return (
     <div className="legacy-media-page hg-watching local-unified-player">
       <Feed
@@ -124,7 +209,7 @@ export default function LocalPlayerPage({ title, episodeLabel, filePath, bytes, 
         title={title}
         author="本地播放"
         episodeLabel={current.label}
-        episodeCount={list.length > 1 ? list.length : undefined}
+        episodeCount={totalCount > 1 ? totalCount : undefined}
         onBack={onBack}
         onPreviousEpisode={currentIdx > 0 ? () => setCurrentIdx((i) => Math.max(0, i - 1)) : undefined}
         onNextEpisode={currentIdx < list.length - 1 ? () => setCurrentIdx((i) => Math.min(list.length - 1, i + 1)) : undefined}

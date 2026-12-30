@@ -58,7 +58,7 @@ function TaskThumb({ task }: { task: DownloadTask }) {
 
 export default function Downloads({ onBack, onPlayLocal }: {
   onBack: () => void;
-  onPlayLocal: (title: string, episodeLabel: string, filePath: string, bytes?: number, episodes?: { label: string; filePath: string; bytes?: number }[]) => void;
+  onPlayLocal: (title: string, episodeLabel: string, filePath: string, bytes?: number, episodes?: { episodeId?: string; label: string; filePath: string; bytes?: number }[], pluginId?: string, mediaId?: string) => void;
 }) {
   const tasks = useDownloadTasks();
   const [tab, setTab] = useState<DlTab>("all");
@@ -223,7 +223,7 @@ export default function Downloads({ onBack, onPlayLocal }: {
                 const speedText = task.status === "downloading" ? formatSpeed(task.speed) : "";
                 const doneEps = task.episodes
                   .filter((e) => e.status === "done" && e.file_path)
-                  .map((e) => ({ label: e.label || `第 ${e.index} 集`, filePath: e.file_path, bytes: e.bytes }));
+                  .map((e) => ({ episodeId: e.episode_id, label: e.label || `第 ${e.index} 集`, filePath: e.file_path, bytes: e.bytes }));
                 const firstPlayable = doneEps[0];
 
                 return (
@@ -292,7 +292,7 @@ export default function Downloads({ onBack, onPlayLocal }: {
                               <button
                                 type="button"
                                 className="primary"
-                                onClick={() => onPlayLocal(task.title, firstPlayable.label, firstPlayable.filePath, firstPlayable.bytes, doneEps)}
+                                onClick={() => onPlayLocal(task.title, firstPlayable.label, firstPlayable.filePath, firstPlayable.bytes, doneEps, task.plugin_id, task.media_id)}
                               >
                                 <IPlayF size={12} />本地播放
                               </button>
@@ -313,7 +313,7 @@ export default function Downloads({ onBack, onPlayLocal }: {
                             <button
                               key={ep.filePath}
                               type="button"
-                              onClick={() => onPlayLocal(task.title, ep.label, ep.filePath, ep.bytes, doneEps)}
+                              onClick={() => onPlayLocal(task.title, ep.label, ep.filePath, ep.bytes, doneEps, task.plugin_id, task.media_id)}
                             >
                               <IPlayF size={10} />{ep.label}
                             </button>

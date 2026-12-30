@@ -461,7 +461,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       const status = currentList && episodeStates.get(episodeIdentity(catalogue ?? undefined, currentList.id, ep.id));
       const isDownloaded = downloadedEpIds.has(ep.id);
       const label = ep.label ?? `第 ${ep.index} 集`;
-      return <button key={ep.id} title={ep.lockReason||ep.title||ep.label} className={`${highlighted===ep.id?"selected":""}${isDownloaded?" is-downloaded":""}`.trim()} aria-label={label} aria-description={[status ? watchLabel[status] : "", isDownloaded ? "已下载" : ""].filter(Boolean).join(" ") || undefined} aria-pressed={highlighted===ep.id} disabled={busy||ep.locked||!canPlay} onClick={()=>beginEpisode(ep)}><span>{ep.label??ep.index}</span>{highlighted===ep.id&&<i aria-hidden="true">▮▮▮</i>}{ep.locked&&<small>不可用</small>}{isDownloaded&&<b className="hg-dl-badge">已下</b>}<WatchBadge status={status} placement="episode"/></button>;})}</div></section>)}
+      return <button key={ep.id} title={ep.lockReason||ep.title||ep.label} className={`${highlighted===ep.id?"selected":""}${isDownloaded?" is-downloaded":""}`.trim()} aria-label={label} aria-description={[status ? watchLabel[status] : "", isDownloaded ? "已下载" : ""].filter(Boolean).join(" ") || undefined} aria-pressed={highlighted===ep.id} disabled={busy||ep.locked||!canPlay} onClick={()=>beginEpisode(ep)}><span>{ep.label??ep.index}</span>{highlighted===ep.id&&<i aria-hidden="true">▮▮▮</i>}{ep.locked&&<small>不可用</small>}<WatchBadge status={status} placement="episode"/></button>;})}</div></section>)}
     {!currentList?.episodes.length && <p className="hg-episode-empty">{detail ? "暂无分集，可尝试其他播放列表" : "正在读取分集…"}</p>}
     {currentList?.next && plugin.methods.includes("media.listEpisodes") && <button className="hg-load-episodes" disabled={busy} onClick={()=>void more()}>加载更多分集</button>}</div>;
   const playbackPanel=<><Notice error={error}/><div className="hpp-playback-options" aria-label="播放选择">{choices && <>
@@ -530,8 +530,8 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
         detail,
         activePlaylistId: currentList?.id,
         defaultSelectedEpisodeId: current.current?.ep.id ?? episode?.id,
-        streamIndex: selection.current.streamIndex,
-        resolverId: selection.current.resolverId ?? null,
+        streamIndex: fullPlayback ? selection.current.streamIndex : 0,
+        resolverId: fullPlayback ? (selection.current.resolverId ?? null) : null,
       }}
       onEnqueued={(_id, count) => setDlToast(`已加入下载队列（${count} 集）`)}
       onClose={() => setDownloadOpen(false)}

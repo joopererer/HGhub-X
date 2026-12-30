@@ -1131,9 +1131,10 @@ html[data-legacy-flex-gap] [data-card-columns] .hpp-category-page .hpp-preview-s
 }
 .dl-task-thumb {
   width:72px;
+  height:108px;
   aspect-ratio:2/3;
   flex-shrink:0;
-  border-radius:var(--r-md);
+  border-radius:8px;
   overflow:hidden;
   background:var(--p-s2);
   display:grid;
@@ -1142,7 +1143,7 @@ html[data-legacy-flex-gap] [data-card-columns] .hpp-category-page .hpp-preview-s
   font-weight:600;
   color:var(--p-mut);
 }
-.dl-task-thumb img {width:100%;height:100%;object-fit:cover}
+.dl-task-thumb img {width:100%;height:100%;object-fit:cover;display:block}
 .dl-task-main {flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
 .dl-task-title-row {display:flex;align-items:center;gap:10px;justify-content:space-between}
 .dl-task-title-row strong {font-size:14.5px;font-weight:600;color:var(--p-on)}
@@ -1396,22 +1397,31 @@ html[data-legacy-flex-gap] [data-card-columns] .hpp-category-page .hpp-preview-s
 }
 .mini-resume-collapse:hover {opacity:1;background:rgba(128,128,128,.2)}
 
-/* Downloaded episode indicator (coexists with blue WatchBadge) */
-.hpp-episodes button.is-downloaded {
-  background:rgba(34,197,94,.12);
-  border:1px solid rgba(34,197,94,.38);
+/* Downloaded episode indicator: compact top-left green corner fold (leaves WatchBadge untouched) */
+.hpp-episodes button {
+  position:relative;
+  overflow:hidden;
 }
-.hg-dl-badge {
-  display:inline-block;
-  margin-inline-start:3px;
-  padding:1px 5px;
-  border-radius:4px;
-  font-size:9.5px;
-  font-weight:700;
-  line-height:1.25;
-  background:#1f7a4c;
-  color:#fff;
-  white-space:nowrap;
+.hpp-episodes button.is-downloaded {
+  border-color:rgba(34,197,94,.42);
+}
+.hpp-episodes button.is-downloaded::before {
+  content:"";
+  position:absolute;
+  top:0;
+  left:0;
+  width:0;
+  height:0;
+  border-top:14px solid rgba(34,197,94,.88);
+  border-right:14px solid transparent;
+  pointer-events:none;
+}
+.hpp-episodes button.is-not-downloaded {
+  border:1px dashed color-mix(in srgb,var(--p-on) 28%,transparent);
+  opacity:.72;
+}
+.hpp-episodes button.is-not-downloaded:hover {
+  opacity:1;
 }
 
 /* Unified local player panel actions */
